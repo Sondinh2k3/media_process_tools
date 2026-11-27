@@ -50,6 +50,31 @@ Metadata CLI vẫn lưu SQLite, mặc định chung thư mục dữ liệu OS v�
 
 Đã thử video người dùng `Video_000.mp4` (HEVC/AAC, 1920×1080, 114.455 giây): đoạn yêu cầu 10.500 giây xuất Precise dài **10.500 giây**, Fast dài **11.370 giây**; cả hai giải mã hết video/audio không lỗi, nguồn giữ nguyên hash/size/mtime. Xem [báo cáo kiểm chứng CLI và video thực tế](docs/CLI_VIDEO_VALIDATION.md).
 
+## Trích frame từ clip để gán nhãn (lệnh `frames`)
+
+Luồng: **cắt clip nghi lấn chiếm** (GUI hoặc `cut`) → **`frames` trích ảnh PNG** → chọn ảnh → **Import folder** trong LabelFlow. Đặc tả: [Dac_ta_tool_cat_frame_video.md](Dac_ta_tool_cat_frame_video.md).
+
+```powershell
+# 1. Tạo mẫu videos.csv từ các ID có trong tên clip (chỉ chạy một lần, không ghi đè)
+.\.venv\Scripts\python.exe -m video_dataset_tool frames --videos "E:\vnroad\manifest\videos.csv" --clips ".\exports" --init-videos
+
+# 2. Mở videos.csv, điền: tap (train/val/test), cat_tren_px (số hàng trời bị cắt, giống AI box), file_goc nếu còn video gốc
+
+# 3. Xem trước (không ghi file), rồi chạy thật
+.\.venv\Scripts\python.exe -m video_dataset_tool frames --videos "E:\vnroad\manifest\videos.csv" --clips ".\exports" --out "E:\vnroad\frames_all" --dry-run
+.\.venv\Scripts\python.exe -m video_dataset_tool frames --videos "E:\vnroad\manifest\videos.csv" --clips ".\exports" --out "E:\vnroad\frames_all"
+```
+
+Kết quả: `E:\vnroad\frames_all\<video_id>\<video_id>_<giây>.png` (ví dụ `VID2_0611_00125.5.png`), `frames.csv` (mọi frame, kể cả frame bị loại, có lý do) và `extract_log.txt`.
+
+- **Giây trong tên là giây của video gốc**, không phải giây trong clip: clip `VID2_0611__00-01-55.000_...` cho ảnh từ `VID2_0611_00115.0.png`. Clip chồng thời gian được gộp, không sinh ảnh trùng.
+- **Nguồn ảnh**: nếu `file_goc` tồn tại thì trích từ **video gốc** trong khoảng IN/OUT của clip (chính xác nhất). Nếu không thì trích từ clip Precise (MP4, đã mã hóa lại, lệch ≤ 1 frame). Clip Fast (MKV) chỉ dùng được khi có `file_goc`. Ép nguồn bằng `--source original|clip`. Bỏ `--clips` để trích toàn bộ video gốc.
+- **Cắt trời**: `cat_tren_px` (ưu tiên) hoặc `ty_le_cat_tren` (`floor`), cắt trên ảnh RGB **sau khi xoay** theo metadata (video điện thoại hay có xoay 180°), đúng từng hàng. Không resize. Có cả hai cột mà không khớp → báo lỗi.
+- **Xe đứng yên**: `--still-mode diff` (mặc định, ngưỡng `--still-threshold 2.0`) chỉ giữ 1 frame cho đoạn đứng yên. `off` giữ tất cả. `gps` cần cột `file_gps` (CSV `giay,toc_do`).
+- Video `tap=test` bị bỏ qua, trừ khi có `--include-test`. `--fps` mặc định 2. `--video VID2_0611 ...` để chạy một phần.
+- Chạy lại chỉ trích frame còn thiếu (thêm clip mới thì chạy lại là đủ). `--overwrite` trích lại các frame trong khoảng clip đã chọn. Video nguồn và clip chỉ được đọc. Ctrl+C dừng an toàn; frame đã trích vẫn được ghi trong `frames.csv`.
+- Video HDR/10-bit (HLG) được chuyển sang RGB 8-bit không tone-map. Cần đối chiếu một frame với tiền xử lý của AI box (kiểm thử T1 của đặc tả).
+
 ## Chạy ngay trong workspace này (Windows)
 
 Môi trường `.venv` đã được cài và bộ FFmpeg/FFprobe dùng kiểm thử nằm trong `.tools`. Từ terminal VS Code tại thư mục gốc:
@@ -162,4 +187,4 @@ Trên Ubuntu dùng `.venv/bin/python -m pytest -q` và `.venv/bin/ruff check src
 | Nguồn mất/đã đổi | Khôi phục file tại đường dẫn cũ bằng thao tác của bạn, bấm Kiểm tra nguồn; ứng dụng không tự sửa nguồn. |
 | Tác vụ từ phiên trước bị gián đoạn | Lịch sử ghi `failed`. Kiểm tra log/clip còn lại rồi tạo tác vụ xuất mới. Không tự đánh dấu thành công hoặc xóa clip. |
 
-Tài liệu chi tiết: [hướng dẫn sử dụng](docs/USER_GUIDE.md), [kiến trúc](docs/ARCHITECTURE.md), [báo cáo kiểm thử](docs/TEST_PLAN.md). V1 không có AI, trích frame hàng loạt, gán nhãn nâng cao hoặc cloud.
+Tài liệu chi tiết: [hướng dẫn sử dụng](docs/USER_GUIDE.md), [kiến trúc](docs/ARCHITECTURE.md), [báo cáo kiểm thử](docs/TEST_PLAN.md). Trích frame để gán nhãn có ở lệnh `frames` (CLI, chưa có trong giao diện). V1 không có AI, gán nhãn hoặc cloud.

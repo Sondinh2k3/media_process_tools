@@ -88,7 +88,124 @@ def build_parser() -> argparse.ArgumentParser:
     cut.add_argument(
         "--json", action="store_true", help="In kết quả JSON ra stdout, tiến độ vẫn ở stderr"
     )
+    add_frames_parser(commands)
     return parser
+
+
+def _fps_argument(value: str):
+    from .core.frames import parse_fps
+
+    try:
+        return parse_fps(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def add_frames_parser(commands):
+    frames = commands.add_parser(
+        "frames",
+        help="Trích frame PNG (cắt phần trời) từ clip nghi lấn chiếm hoặc video gốc để gán nhãn",
+        description=(
+            "Trích N frame/giây, cắt phần trời theo videos.csv, đặt tên <video_id>_<giây>.png "
+            "theo giây trong video gốc, bỏ frame lúc xe đứng yên, ghi frames.csv."
+        ),
+    )
+    frames.add_argument(
+        "--videos", required=True, type=Path, help="videos.csv: video_id, tap, file_goc, cắt trời"
+    )
+    frames.add_argument("--out", type=Path, help="Thư mục kho ảnh, ví dụ E:\\vnroad\\frames_all")
+    frames.add_argument(
+        "--clips",
+        nargs="+",
+        type=Path,
+        default=[],
+        help="Clip hoặc thư mục clip <ID>__<IN>_<OUT>__<UUID>.mp4; bỏ trống để trích cả video gốc",
+    )
+    frames.add_argument(
+        "--fps", type=_fps_argument, default="2", help="Frame mỗi giây (mặc định 2)"
+    )
+    frames.add_argument("--video", nargs="+", default=[], help="Chỉ xử lý các video_id này")
+    frames.add_argument("--include-test", action="store_true", help="Trích cả video tập test")
+    frames.add_argument(
+        "--still-mode",
+        choices=("off", "diff", "gps"),
+        default="diff",
+        help="Cách bỏ frame khi xe đứng yên (mặc định diff)",
+    )
+    frames.add_argument(
+        "--still-threshold",
+        type=float,
+        default=2.0,
+        help="Ngưỡng điểm chuyển động của chế độ diff (0–255, mặc định 2.0)",
+    )
+    frames.add_argument(
+        "--source",
+        choices=("auto", "original", "clip"),
+        default="auto",
+        help="auto: dùng file_goc nếu có, không thì dùng clip; original/clip: bắt buộc nguồn đó",
+    )
+    frames.add_argument(
+        "--overwrite", action="store_true", help="Trích lại các frame đã có trong frames.csv"
+    )
+    frames.add_argument("--dry-run", action="store_true", help="Chỉ in dự kiến, không ghi file")
+    frames.add_argument(
+        "--init-videos",
+        action="store_true",
+        help="Tạo mẫu videos.csv từ các ID tìm thấy trong --clips rồi dừng (không ghi đè)",
+    )
+
+
+def run_frames(args: argparse.Namespace) -> int:
+    from .services.frame_extractor import FrameExtractor, FrameOptions, init_videos_csv
+
+    def report(message):
+        print(message, file=sys.stderr, flush=True)
+
+    try:
+        if args.init_videos:
+            if not args.clips:
+                raise ValueError("--init-videos cần --clips.")
+            ids = init_videos_csv(args.videos, args.clips)
+            print(f"Đã tạo {args.videos} với {len(ids)} video: {', '.join(ids)}")
+            print("Điền tap (train/val/test), cat_tren_px (hoặc ty_le_cat_tren), file_goc nếu có.")
+            return 0
+        if args.out is None:
+            raise ValueError("Cần --out (thư mục kho ảnh).")
+        options = FrameOptions(
+            videos_csv=args.videos,
+            out=args.out,
+            clips=tuple(args.clips),
+            fps=args.fps,
+            videos=tuple(args.video),
+            include_test=args.include_test,
+            still_mode=args.still_mode,
+            still_threshold=args.still_threshold,
+            source=args.source,
+            overwrite=args.overwrite,
+            dry_run=args.dry_run,
+        )
+        results = FrameExtractor(options, report).run()
+    except KeyboardInterrupt:
+        print(
+            "Đã hủy. Frame đã ghi vẫn có trong frames.csv; chạy lại để tiếp tục.", file=sys.stderr
+        )
+        return 130
+    except (ValueError, OSError) as exc:
+        print(f"Lỗi: {exc}", file=sys.stderr)
+        return 1
+    failed = [r for r in results if r.status == "failed"]
+    done = sum(r.status == "ok" for r in results)
+    skipped = sum(r.status == "skipped" for r in results)
+    kept = sum(r.kept for r in results)
+    extracted = sum(r.extracted for r in results)
+    if not args.dry_run:
+        print(
+            f"Xong: {done} video thành công, {len(failed)} lỗi, {skipped} bỏ qua; trích {extracted} frame, "
+            f"giữ {kept} ảnh. Kết quả: {Path(args.out).resolve()} (frames.csv, extract_log.txt)"
+        )
+    for result in failed:
+        print(f"Lỗi {result.video_id}: {result.message}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 def _print_result(payload: dict, json_output: bool):
@@ -230,6 +347,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "cut":
         return run_cut(args)
+    if args.command == "frames":
+        return run_frames(args)
     from .app import run_gui
 
     return run_gui(args.data_dir, args.smoke_exit_ms)
