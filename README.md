@@ -50,6 +50,16 @@ Metadata CLI vẫn lưu SQLite, mặc định chung thư mục dữ liệu OS v�
 
 Đã thử video người dùng `Video_000.mp4` (HEVC/AAC, 1920×1080, 114.455 giây): đoạn yêu cầu 10.500 giây xuất Precise dài **10.500 giây**, Fast dài **11.370 giây**; cả hai giải mã hết video/audio không lỗi, nguồn giữ nguyên hash/size/mtime. Xem [báo cáo kiểm chứng CLI và video thực tế](docs/CLI_VIDEO_VALIDATION.md).
 
+## Trích frame đơn giản (lệnh `extract`)
+
+Thư mục video vào → thư mục ảnh ra. Không cần `videos.csv`, không ràng buộc tên file.
+
+```powershell
+.\.venv\Scripts\python.exe -m video_dataset_tool extract --input ".\exports\VID_004" --output "E:\vnroad\frames_VID_004"
+```
+
+Kết quả: `<output>\<tên video>\<tên video>_<giây>.png`, giây tính từ đầu file video đó (ảnh PNG RGB 8-bit, giữ nguyên độ phân giải). Tùy chọn: `--fps 2` (mặc định), `--crop-top 324` (cắt N hàng phía trên, chính xác cả số lẻ), `--skip-still` (bỏ frame gần như trùng frame trước, giữ đúng giây trong tên), `--recursive` (tìm cả thư mục con), `--overwrite` (trích lại video đã có thư mục ảnh; mặc định bỏ qua). Video nguồn chỉ được đọc; ảnh được ghi vào thư mục tạm rồi mới đổi tên, nên dừng giữa chừng không để lại thư mục dở.
+
 ## Trích frame từ clip để gán nhãn (lệnh `frames`)
 
 Luồng: **cắt clip nghi lấn chiếm** (GUI hoặc `cut`) → **`frames` trích ảnh PNG** → chọn ảnh → **Import folder** trong LabelFlow. Đặc tả: [Dac_ta_tool_cat_frame_video.md](Dac_ta_tool_cat_frame_video.md).

@@ -89,6 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="In kết quả JSON ra stdout, tiến độ vẫn ở stderr"
     )
     add_frames_parser(commands)
+    add_extract_parser(commands)
     return parser
 
 
@@ -153,6 +154,65 @@ def add_frames_parser(commands):
         action="store_true",
         help="Tạo mẫu videos.csv từ các ID tìm thấy trong --clips rồi dừng (không ghi đè)",
     )
+
+
+def add_extract_parser(commands):
+    extract = commands.add_parser(
+        "extract",
+        help="Trích frame đơn giản: thư mục video → thư mục ảnh PNG",
+        description=(
+            "Lấy N frame/giây từ mọi video trong thư mục, lưu "
+            "<output>/<tên video>/<tên video>_<giây>.png (giây tính từ đầu file video)."
+        ),
+    )
+    extract.add_argument("--input", required=True, type=Path, help="Thư mục chứa video (hoặc 1 file)")
+    extract.add_argument("--output", required=True, type=Path, help="Thư mục lưu ảnh")
+    extract.add_argument("--fps", type=_fps_argument, default="2", help="Frame mỗi giây (mặc định 2)")
+    extract.add_argument(
+        "--crop-top", type=int, default=0, help="Số hàng pixel cắt bỏ phía trên (mặc định 0)"
+    )
+    extract.add_argument(
+        "--skip-still", action="store_true", help="Bỏ frame gần như giống frame trước (xe đứng yên)"
+    )
+    extract.add_argument("--recursive", action="store_true", help="Tìm video cả trong thư mục con")
+    extract.add_argument(
+        "--overwrite", action="store_true", help="Trích lại video đã có thư mục ảnh"
+    )
+
+
+def run_extract(args: argparse.Namespace) -> int:
+    from .services.simple_frames import SimpleOptions, run_simple
+
+    def report(message):
+        print(message, file=sys.stderr, flush=True)
+
+    try:
+        results = run_simple(
+            SimpleOptions(
+                input=args.input,
+                output=args.output,
+                fps=args.fps,
+                crop_top=args.crop_top,
+                skip_still=args.skip_still,
+                recursive=args.recursive,
+                overwrite=args.overwrite,
+            ),
+            report,
+        )
+    except KeyboardInterrupt:
+        print("Đã hủy. Video đang dở không để lại ảnh; chạy lại để tiếp tục.", file=sys.stderr)
+        return 130
+    except (ValueError, OSError) as exc:
+        print(f"Lỗi: {exc}", file=sys.stderr)
+        return 1
+    ok = [r for r in results if r.status == "ok"]
+    failed = [r for r in results if r.status == "failed"]
+    skipped = len(results) - len(ok) - len(failed)
+    print(
+        f"Xong: {len(ok)} video, {sum(r.frames for r in ok)} ảnh; {skipped} bỏ qua; "
+        f"{len(failed)} lỗi. Kết quả: {Path(args.output).resolve()}"
+    )
+    return 1 if failed else 0
 
 
 def run_frames(args: argparse.Namespace) -> int:
@@ -349,6 +409,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_cut(args)
     if args.command == "frames":
         return run_frames(args)
+    if args.command == "extract":
+        return run_extract(args)
     from .app import run_gui
 
     return run_gui(args.data_dir, args.smoke_exit_ms)
